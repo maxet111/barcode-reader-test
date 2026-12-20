@@ -33,6 +33,9 @@
   var v = document.getElementById('v'), msg = document.getElementById('msg'), out = document.getElementById('out');
   var c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently:true });
   var stream = null, busy = false, last = '', timer = null;
+  // 戻り先（買い物画面）は呼び出し元が #back= で渡す。Apps Script の URL だけ受け付ける
+  var back = decodeURIComponent((location.hash.match(/back=([^&]+)/) || [])[1] || '');
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/(exec|dev)\?p=kaimono$/.test(back)) back = '';
   function okCheck(s){ // GTIN のチェック数字を確かめて誤読をはじく
     if (!/^\d{8}$|^\d{12,13}$/.test(s)) return false;
     var d = s.split('').map(Number), k = d.pop(), sum = 0;
@@ -50,7 +53,11 @@
       .then(function(r){
         var t = r && r[0] && r[0].text;
         if (t && okCheck(t)) {
-          if (t === last) { stop(); out.textContent = t; msg.textContent = '読めました。音が出たかどうかを覚えておいてください。'; document.getElementById('start').textContent = 'もう一度読む'; }
+          if (t === last) {
+            stop(); out.textContent = t;
+            if (back) { msg.textContent = '読めました。買い物画面に戻ります…'; location.replace(back + '&code=' + t); return; }
+            msg.textContent = '読めました。'; document.getElementById('start').textContent = 'もう一度読む';
+          }
           last = t;
         }
       }).catch(function(e){ msg.textContent = '読み取りでエラー：' + (e && e.message); })
