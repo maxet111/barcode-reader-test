@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>バーコードを映して読む（試作）</title>
+<style>
+  body{margin:0;font-family:-apple-system,"Hiragino Sans",sans-serif;background:#faf7f2;color:#222}
+  main{max-width:480px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:4px 0 12px}
+  .cam{position:relative;background:#222;border-radius:12px;overflow:hidden;aspect-ratio:3/4}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .frame{position:absolute;left:10%;right:10%;top:40%;height:20%;border:3px solid #e33;border-radius:8px}
+  button{font-size:18px;padding:14px;border:0;border-radius:12px;background:#c8553d;color:#fff;width:100%;margin-top:12px}
+  #msg{margin:12px 0;font-size:16px;min-height:1.5em}
+  #out{font-size:28px;font-weight:bold;letter-spacing:1px;color:#c8553d}
+  small{color:#777}
+</style>
+</head>
+<body>
+<main>
+  <h1>バーコードを映して読む（試作）</h1>
+  <div class="cam"><video id="v" playsinline muted autoplay></video><div class="frame"></div></div>
+  <button id="start" type="button">カメラを使う</button>
+  <p id="msg">ボタンを押して、赤い枠にバーコードを入れてください。</p>
+  <p id="out"></p>
+  <small>写真は撮らず、映像はこのスマホの中だけで読みます。どこにも送りません。</small>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js"></script>
+<script>
+(function(){
+  var v = document.getElementById('v'), msg = document.getElementById('msg'), out = document.getElementById('out');
+  var c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently:true });
+  var stream = null, busy = false, last = '', timer = null;
+  function okCheck(s){ // GTIN のチェック数字を確かめて誤読をはじく
+    if (!/^\d{8}$|^\d{12,13}$/.test(s)) return false;
+    var d = s.split('').map(Number), k = d.pop(), sum = 0;
+    for (var i = d.length - 1, w = 3; i >= 0; i--, w = 4 - w) sum += d[i] * w;
+    return (10 - sum % 10) % 10 === k;
+  }
+  function stop(){ clearInterval(timer); timer = null; if (stream) stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+  function tick(){
+    if (busy || !v.videoWidth) return;
+    busy = true;
+    var w = v.videoWidth, h = v.videoHeight, sw = Math.round(w * 0.9), sh = Math.round(h * 0.4);
+    c.width = sw; c.height = sh;
+    g.drawImage(v, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, sw, sh);
+    ZXingWASM.readBarcodes(g.getImageData(0, 0, sw, sh), { tryHarder:true, formats:['EAN13','EAN8','UPCA','UPCE'], maxNumberOfSymbols:1 })
+      .then(function(r){
+        var t = r && r[0] && r[0].text;
+        if (t && okCheck(t)) {
+          if (t === last) { stop(); out.textContent = t; msg.textContent = '読めました。音が出たかどうかを覚えておいてください。'; document.getElementById('start').textContent = 'もう一度読む'; }
+          last = t;
+        }
+      }).catch(function(e){ msg.textContent = '読み取りでエラー：' + (e && e.message); })
+      .then(function(){ busy = false; });
+  }
+  document.getElementById('start').addEventListener('click', function(){
+    out.textContent = ''; last = ''; stop();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'このブラウザではカメラの映像が使えません。'; return; }
+    msg.textContent = 'カメラを準備しています…';
+    navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1280 }, height:{ ideal:720 } } })
+      .then(function(s){ stream = s; v.srcObject = s; return v.play(); })
+      .then(function(){ msg.textContent = '赤い枠にバーコードを入れてください。'; timer = setInterval(tick, 250); })
+      .catch(function(e){ msg.textContent = 'カメラを使えませんでした：' + (e && e.name); });
+  });
+})();
+</script>
+</body>
+</html>
